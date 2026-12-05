@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pond Path | Frog Life Cycle Game</title>
+  <style>
+    :root { --text: #253629; --green: #245335; --line: #bccdb9; --paper: #f6f7ed; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--text); font: 1rem/1.6 Arial, Helvetica, sans-serif; }
+    main { width: min(100% - 2rem, 43rem); margin: 1.25rem auto 3rem; }
+    a { color: var(--green); text-underline-offset: .18em; }
+    h1, h2 { font-family: Georgia, serif; line-height: 1.13; }
+    h1 { margin: 1.25rem 0 .4rem; font-size: clamp(2.5rem, 7vw, 3.75rem); }
+    h2 { margin: 0; font-size: 1.5rem; }
+    .intro { max-width: 33rem; }
+    .board { border: 1px solid var(--line); border-radius: .4rem; background: #fffef8; padding: clamp(1rem, 4vw, 1.5rem); }
+    .choices { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; margin-block: .75rem 1rem; }
+    button { font: inherit; font-weight: bold; min-height: 2.75rem; padding: .45rem .7rem; border: 1px solid #94ac97; border-radius: .25rem; color: var(--text); background: #e8efdf; cursor: pointer; }
+    button:hover:not(:disabled) { background: #d5e6cc; }
+    button:disabled { color: #52675a; background: #f0f3eb; cursor: default; }
+    .primary { background: var(--green); color: white; border-color: var(--green); }
+    .primary:hover:not(:disabled) { background: #183e26; }
+    :focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+    .status { margin: .7rem 0; color: #374d3f; }
+    .status:empty { display: none; }
+    .status[data-wrong="true"] { color: #7a3c1b; }
+    .tally { font-weight: bold; margin: .65rem 0; }
+    .picked { display: flex; flex-wrap: wrap; gap: .35rem .75rem; padding: 0; list-style-position: inside; }
+    .picked:empty { display: none; }
+    .picked li { background: #f0f5e8; border: 1px solid var(--line); padding: .24rem .55rem; border-radius: .3rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <a href="scratch.html">Back to From Tadpole to Frog</a>
+  <h1>Pond Path</h1>
+  <p class="intro">Put the four stages of a frog’s life in order. Then match each clue to its stage. A wrong answer gives you a hint and another try.</p>
+  <section class="board" aria-labelledby="round-title">
+    <h2 id="round-title" tabindex="-1">Round 1 · Put the stages in order</h2>
+    <p id="prompt">Which stage comes first?</p>
+    <ol class="picked" id="path" aria-label="Stages in order"></ol>
+    <div class="choices" id="choices"></div>
+    <p class="status" id="feedback" role="status"></p>
+    <p class="tally" id="score"></p>
+    <div class="actions">
+      <button class="primary" type="button" id="next" hidden>Start the clue round</button>
+      <button type="button" id="restart">Restart game</button>
+    </div>
+    <noscript>Enable JavaScript to play Pond Path.</noscript>
+  </section>
+</main>
+<script>
+  const stages = ['Egg', 'Tadpole', 'Froglet', 'Adult frog'];
+  const orderHints = [
+    'Think about what the frog hatches from.',
+    'Look for the stage that swims with a tail before growing legs.',
+    'Pick the stage with legs and a tail that is still shrinking.',
+    'Pick the fully developed stage that can eventually reproduce.'
+  ];
+  const clues = [
+    { stage: 'Egg', text: 'I’m protected by a jelly coating and haven’t hatched yet.', hint: 'Many of these together are called frogspawn.' },
+    { stage: 'Tadpole', text: 'Early on, I breathe through gills and swim by moving my tail.', hint: 'I’ve hatched, but my legs are still to come.' },
+    { stage: 'Froglet', text: 'I have four legs and still have part of my tail.', hint: 'I’m between tadpole and adult.' },
+    { stage: 'Adult frog', text: 'I’ve completed metamorphosis and can eventually reproduce.', hint: 'My tail is gone and I’m past the froglet stage.' }
+  ];
+  const title = document.querySelector('#round-title');
+  const prompt = document.querySelector('#prompt');
+  const path = document.querySelector('#path');
+  const choices = document.querySelector('#choices');
+  const feedback = document.querySelector('#feedback');
+  const score = document.querySelector('#score');
+  const next = document.querySelector('#next');
+  const restart = document.querySelector('#restart');
+
+  let phase;
+  let index;
+  let clueOrder;
+  let cleanClues;
+  let missedCurrent;
+
+  function shuffle(items) {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function setFeedback(text, wrong = false) {
+    feedback.textContent = text;
+    feedback.dataset.wrong = wrong;
+  }
+
+  function showOptions(options) {
+    choices.replaceChildren();
+    for (const stage of options) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = stage;
+      button.addEventListener('click', () => choose(stage, button));
+      choices.append(button);
+    }
+  }
+
+  function choose(stage, button) {
+    const clue = clueOrder[index];
+    const correct = phase === 'order' ? stages[index] : clue.stage;
+    if (stage !== correct) {
+      missedCurrent = true;
+      setFeedback(phase === 'order' ? orderHints[index] : clue.hint, true);
+      return;
+    }
+
+    if (phase === 'order') {
+      const item = document.createElement('li');
+      item.textContent = stage;
+      path.append(item);
+      button.disabled = true;
+      index++;
+      if (index === stages.length) {
+        prompt.textContent = 'You reached the adult frog stage.';
+        setFeedback('You put all four stages in order.');
+        next.hidden = false;
+        next.focus();
+      } else {
+        prompt.textContent = 'Which stage comes after ' + stage.toLowerCase() + '?';
+        setFeedback('Correct. ' + prompt.textContent);
+        choices.querySelector('button:not(:disabled)').focus();
+      }
+      return;
+    }
+
+    if (!missedCurrent) cleanClues++;
+    index++;
+    if (index === clueOrder.length) {
+      finish();
+    } else {
+      showClue();
+      setFeedback('Correct. ' + prompt.textContent);
+      choices.querySelector('button').focus();
+    }
+  }
+
+  function showClue() {
+    missedCurrent = false;
+    prompt.textContent = 'Clue ' + (index + 1) + ' of ' + clueOrder.length + '. ' + clueOrder[index].text;
+  }
+
+  function startClues() {
+    phase = 'clues';
+    index = 0;
+    title.textContent = 'Round 2 · Match the clues';
+    path.hidden = true;
+    next.hidden = true;
+    setFeedback('');
+    showOptions(shuffle(stages));
+    showClue();
+    title.focus();
+  }
+
+  function finish() {
+    choices.replaceChildren();
+    prompt.textContent = 'You matched every clue to the right stage.';
+    setFeedback('');
+    title.textContent = 'You finished Pond Path';
+    score.textContent = 'First-try answers: ' + cleanClues + ' of ' + clueOrder.length + '.';
+    title.focus();
+  }
+
+  function startGame(moveFocus) {
+    phase = 'order';
+    index = 0;
+    clueOrder = shuffle(clues);
+    cleanClues = 0;
+    missedCurrent = false;
+    title.textContent = 'Round 1 · Put the stages in order';
+    prompt.textContent = 'Which stage comes first?';
+    path.replaceChildren();
+    path.hidden = false;
+    next.hidden = true;
+    setFeedback('');
+    score.textContent = '';
+    showOptions(shuffle(stages));
+    if (moveFocus) title.focus();
+  }
+
+  next.addEventListener('click', startClues);
+  restart.addEventListener('click', () => startGame(true));
+  startGame(false);
+</script>
+</body>
+</html>
